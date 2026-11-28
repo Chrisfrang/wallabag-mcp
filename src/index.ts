@@ -12,6 +12,7 @@ import { loadConfig } from "./config.js";
 import { ConnectorError } from "./errors.js";
 import { createLogger } from "./log.js";
 import { createRuntime, type Runtime } from "./runtime.js";
+import { isAuthorized } from "./mcp-auth.js";
 import { createServer } from "./server.js";
 
 const MAX_HTTP_BODY = 1_000_000;
@@ -36,8 +37,10 @@ if (runtime.config.transport === "http") {
   http.on("error", (error: Error) => {
     runtime.logger.error(error.message);
   });
-  http.listen(runtime.config.port, "127.0.0.1", () => {
-    runtime.logger.info(`${CONNECTOR_NAME} HTTP on 127.0.0.1:${runtime.config.port}/mcp`);
+  const { host, port } = runtime.config;
+  http.listen(port, host, () => {
+    const auth = runtime.config.authToken === undefined ? "no client token" : "client token required";
+    runtime.logger.info(`${CONNECTOR_NAME} HTTP on ${host}:${port}/mcp (${auth})`);
   });
 } else {
   await createServer(runtime).connect(new StdioServerTransport());
@@ -58,6 +61,11 @@ async function handleHttp(
     if (path !== "/mcp") {
       res.writeHead(404);
       res.end();
+      return;
+    }
+    if (!isAuthorized(req.headers, active.config.authToken)) {
+      res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });
+      res.end("unauthorized");
       return;
     }
     const raw = await readRequestBody(req);

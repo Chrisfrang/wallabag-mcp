@@ -84,6 +84,34 @@ Invalid values are reported by field name and issue code. The rejected value is 
 
 Auth is `POST /oauth/v2/token` with `grant_type=password` and `application/x-www-form-urlencoded`, then `Authorization: Bearer <access_token>`. A stored `refresh_token` is used after HTTP 401. The connector never puts credentials in the API URL.
 
+## Remote use (Docker behind a reverse proxy)
+
+By default the HTTP transport listens on `127.0.0.1` with no authentication. To reach it from another machine, set:
+
+| Variable         | Meaning                                                                                                              |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `MCP_HOST`       | Interface to bind. Default `127.0.0.1`. The Docker image sets `0.0.0.0`.                                             |
+| `MCP_AUTH_TOKEN` | Token clients must send as `Authorization: Bearer <token>` or `X-API-Key: <token>`. At least 16 characters.          |
+
+The server refuses to start on a non-loopback `MCP_HOST` unless `MCP_AUTH_TOKEN` is set. `/health` stays open for container health checks. Use HTTPS in front of it.
+
+```yaml
+services:
+  wallabag-mcp:
+    image: ghcr.io/YOUR-GITHUB-USER/wallabag-mcp:latest
+    restart: unless-stopped
+    environment:
+      WALLABAG_BASE_URL: https://wallabag.example.com
+      WALLABAG_CLIENT_ID: ...
+      WALLABAG_CLIENT_SECRET: ...
+      WALLABAG_USERNAME: ...
+      WALLABAG_PASSWORD: ...
+      WALLABAG_ALLOW_WRITES: "false"
+      MCP_AUTH_TOKEN: a-long-random-token
+    ports:
+      - "8090:3000"
+```
+
 ## Safety
 
 GET is a read. POST, PUT, PATCH, and DELETE are writes.

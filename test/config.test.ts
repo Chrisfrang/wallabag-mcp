@@ -78,6 +78,37 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...base, MCP_TRANSPORT: "http" }, []).transport).toBe("http");
   });
 
+  it("binds to loopback with no client token by default", () => {
+    const config = loadConfig({ ...base, MCP_TRANSPORT: "http" }, []);
+    expect(config.host).toBe("127.0.0.1");
+    expect(config.authToken).toBeUndefined();
+  });
+
+  it("requires MCP_AUTH_TOKEN before binding to a non-loopback host", () => {
+    const message = messageOf(
+      catchError(() => loadConfig({ ...base, MCP_TRANSPORT: "http", MCP_HOST: "0.0.0.0" }, [])),
+    );
+    expect(message).toContain("MCP_AUTH_TOKEN");
+  });
+
+  it("allows a non-loopback host when MCP_AUTH_TOKEN is set", () => {
+    const token = "a-long-random-client-token-123";
+    const config = loadConfig(
+      { ...base, MCP_TRANSPORT: "http", MCP_HOST: "0.0.0.0", MCP_AUTH_TOKEN: token },
+      [],
+    );
+    expect(config.host).toBe("0.0.0.0");
+    expect(config.authToken).toBe(token);
+  });
+
+  it("rejects a too-short MCP_AUTH_TOKEN without echoing it", () => {
+    const message = messageOf(
+      catchError(() => loadConfig({ ...base, MCP_AUTH_TOKEN: "short-token" }, [])),
+    );
+    expect(message).toContain("MCP_AUTH_TOKEN");
+    expect(message).not.toContain("short-token");
+  });
+
   it("enables writes only when WALLABAG_ALLOW_WRITES is the literal true", () => {
     expect(loadConfig({ ...base, WALLABAG_ALLOW_WRITES: "true" }, []).allowWrites).toBe(true);
     expect(loadConfig({ ...base, WALLABAG_ALLOW_WRITES: "TRUE" }, []).allowWrites).toBe(false);

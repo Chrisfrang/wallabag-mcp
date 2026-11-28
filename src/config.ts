@@ -56,6 +56,13 @@ const EnvSchema = z.object({
     .max(120, { error: invalid })
     .optional(),
   MCP_TRANSPORT: z.enum(["stdio", "http"], { error: invalid }).optional(),
+  MCP_HOST: z.string({ error: invalid }).trim().min(1, { error: invalid }).max(255, { error: invalid }).optional(),
+  MCP_AUTH_TOKEN: z
+    .string({ error: invalid })
+    .trim()
+    .min(16, { error: invalid })
+    .max(512, { error: invalid })
+    .optional(),
   PORT: z
     .string({ error: invalid })
     .regex(/^[0-9]+$/, { error: invalid })
@@ -84,8 +91,18 @@ export interface Config {
   contact: string;
   transport: "stdio" | "http";
   port: number;
+  /** Interface the HTTP transport binds to. Defaults to loopback. */
+  host: string;
+  /** Token that HTTP clients must send. Required when host is not loopback. */
+  authToken: Secret | undefined;
   cacheTtlSec: number;
   userAgent: string;
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.toLowerCase());
 }
 
 function hasControlChar(value: string): boolean {
@@ -188,6 +205,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, argv: readonly string[]): Con
     WALLABAG_TIMEOUT_MS: read(env, "WALLABAG_TIMEOUT_MS"),
     WALLABAG_CONTACT: read(env, "WALLABAG_CONTACT"),
     MCP_TRANSPORT: read(env, "MCP_TRANSPORT"),
+    MCP_HOST: read(env, "MCP_HOST"),
+    MCP_AUTH_TOKEN: read(env, "MCP_AUTH_TOKEN"),
     PORT: read(env, "PORT"),
     WALLABAG_CACHE_TTL_SEC: read(env, "WALLABAG_CACHE_TTL_SEC"),
   });
@@ -232,8 +251,11 @@ export function loadConfig(env: NodeJS.ProcessEnv, argv: readonly string[]): Con
     throw new ConnectorError("config", "Invalid environment: WALLABAG_CONTACT (control_character).");
   }
   const userAgent = userAgentFor(contact);
+  const authToken =
+    data.MCP_AUTH_TOKEN === undefined ? undefined : brandSecret(data.MCP_AUTH_TOKEN);
   const secrets = [
     accessToken,
+    authToken,
     password?.clientId,
     password?.clientSecret,
     password?.password,
@@ -243,6 +265,13 @@ export function loadConfig(env: NodeJS.ProcessEnv, argv: readonly string[]): Con
   rejectSecretIn(userAgent, secrets, "WALLABAG_CONTACT");
 
   const transport = argv.includes("--http") ? "http" : (data.MCP_TRANSPORT ?? "stdio");
+  const host = data.MCP_HOST ?? "127.0.0.1";
+  if (transport === "http" && !isLoopbackHost(host) && authToken === undefined) {
+    throw new ConnectorError(
+      "config",
+      "Invalid environment: MCP_AUTH_TOKEN (required when MCP_HOST is not a loopback address).",
+    );
+  }
   return {
     baseUrl,
     accessToken,
@@ -254,6 +283,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, argv: readonly string[]): Con
     contact,
     transport,
     port: boundedInt(data.PORT, 3000, 1, 65535, "PORT"),
+    host,
+    authToken,
     cacheTtlSec: boundedInt(data.WALLABAG_CACHE_TTL_SEC, 60, 0, 3600, "WALLABAG_CACHE_TTL_SEC"),
     userAgent,
   };
